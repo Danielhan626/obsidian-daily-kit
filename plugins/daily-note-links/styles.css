@@ -1,0 +1,18 @@
+.daily-note-direct-link {
+  color: var(--link-color, var(--text-accent)) !important;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  cursor: pointer !important;
+}
+
+.daily-note-direct-link:hover {
+  color: var(--link-color-hover, var(--text-accent-hover)) !important;
+}
+
+.daily-note-external-link {
+  color: var(--link-external-color, var(--link-color, var(--text-accent))) !important;
+}
+
+.daily-note-external-link:hover {
+  color: var(--link-external-color-hover, var(--link-color-hover, var(--text-accent-hover))) !important;
+}

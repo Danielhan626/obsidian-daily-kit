@@ -1,0 +1,8 @@
+.daily-task-rollover-note .task-list-item.is-checked,
+.daily-task-rollover-note .task-list-item[data-task="x"],
+.daily-task-rollover-note .task-list-item[data-task="X"],
+.daily-task-rollover-note .HyperMD-task-line[data-task="x"],
+.daily-task-rollover-note .HyperMD-task-line[data-task="X"] {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}

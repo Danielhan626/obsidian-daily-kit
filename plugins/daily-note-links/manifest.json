@@ -1,0 +1,9 @@
+{
+  "id": "daily-note-links",
+  "name": "日记链接直达",
+  "version": "1.1.0",
+  "minAppVersion": "1.4.0",
+  "description": "日记里的新旧链接会显示为可点击样式。点一下打开，按住 Command 点击改链接文字。",
+  "author": "Daniel local tools",
+  "isDesktopOnly": false
+}

@@ -1,0 +1,224 @@
+/* @settings
+name: Daniel 每日记录
+id: daniel-daily-vivid
+settings:
+  -
+    id: daniel-daily-primary
+    title: 日记和工作台栏目颜色
+    type: variable-color
+    default: '#5969b0'
+  -
+    id: daniel-daily-person
+    title: 我自己的颜色
+    type: variable-color
+    default: '#23847d'
+  -
+    id: daniel-daily-detail
+    title: 项目颜色
+    type: variable-color
+    default: '#b57948'
+*/
+
+/* Share the palette without applying note layout to the workbench. */
+.daily-task-rollover-note, .daniel-hub {
+  --dd-primary: var(--daniel-daily-primary, #5969b0);
+  --dd-person: var(--daniel-daily-person, #23847d);
+  --dd-detail: var(--daniel-daily-detail, #b57948);
+  --dd-mainland: #8b532d;
+  --dd-overseas: #3b6291;
+}
+.theme-dark :is(.daily-task-rollover-note, .daniel-hub) {
+  --dd-primary: color-mix(in srgb, var(--daniel-daily-primary, #5969b0) 55%, white);
+  --dd-person: color-mix(in srgb, var(--daniel-daily-person, #23847d) 60%, white);
+  --dd-detail: color-mix(in srgb, var(--daniel-daily-detail, #b57948) 60%, white);
+  --dd-mainland: #e2ac81;
+  --dd-overseas: #9bbbe8;
+}
+
+.daily-task-rollover-note .markdown-preview-view h1,
+.daily-task-rollover-note .cm-line.HyperMD-header-1 {
+  color: var(--dd-primary);
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  padding-bottom: 0.35em;
+  border-bottom: 2px solid color-mix(in srgb, var(--dd-primary) 35%, transparent);
+}
+
+.daily-task-rollover-note .markdown-preview-view h2,
+.daily-task-rollover-note .cm-line.HyperMD-header-2 {
+  color: var(--dd-primary);
+  background: color-mix(in srgb, var(--dd-primary) 11%, var(--background-primary));
+  border-left: 4px solid var(--dd-primary);
+  border-radius: 9px;
+  padding: 0.38em 0.65em;
+  margin-top: 1.2em;
+  font-weight: 700;
+}
+
+.daily-task-rollover-note .markdown-preview-view h3,
+.daily-task-rollover-note .cm-line.HyperMD-header-3 {
+  color: var(--dd-person);
+  background: color-mix(in srgb, var(--dd-person) 8%, var(--background-primary));
+  border-left: 3px solid var(--dd-person);
+  border-radius: 7px;
+  padding: 0.24em 0.55em;
+  margin-top: 0.9em;
+  font-weight: 700;
+}
+
+.daily-task-rollover-note .markdown-preview-view h4,
+.daily-task-rollover-note .cm-line.HyperMD-header-4 {
+  color: var(--dd-detail);
+  font-weight: 650;
+  margin-top: 0.8em;
+}
+
+.daily-task-rollover-note :is(h4, h5, .cm-line).daniel-region-mainland,
+.daily-task-rollover-note .markdown-preview-view :is(h4, h5)[data-heading="大陆"] {
+  --dd-region: var(--dd-mainland);
+}
+
+.daily-task-rollover-note :is(h4, h5, .cm-line).daniel-region-overseas,
+.daily-task-rollover-note .markdown-preview-view :is(h4, h5)[data-heading="海外"] {
+  --dd-region: var(--dd-overseas);
+}
+
+.daily-task-rollover-note :is(h4, h5, .cm-line):is(.daniel-region-mainland, .daniel-region-overseas),
+.daily-task-rollover-note .markdown-preview-view :is(h4, h5):is([data-heading="大陆"], [data-heading="海外"]) {
+  color: var(--dd-region);
+  background-color: color-mix(in srgb, var(--dd-region) 10%, var(--background-primary));
+  border-inline-start: 2px solid var(--dd-region);
+  border-radius: 4px;
+  margin-inline-start: 0.65em;
+  padding: 0.18em 0.5em;
+}
+
+.daily-task-rollover-note .cm-line:is(.daniel-region-mainland, .daniel-region-overseas) :is(.cm-header-4, .cm-header-5) {
+  color: var(--dd-region);
+}
+
+.daily-task-rollover-note .markdown-preview-view hr,
+.daily-task-rollover-note .cm-line.HyperMD-hr {
+  border: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--dd-person), color-mix(in srgb, var(--dd-person) 35%, transparent), transparent);
+  opacity: 0.65;
+  margin: 1.15em 0;
+}
+
+.daily-task-rollover-note input[type="checkbox"] {
+  accent-color: var(--dd-person);
+}
+
+.daily-task-rollover-note .markdown-preview-view .task-list-item,
+.daily-task-rollover-note .cm-line.HyperMD-task-line {
+  border-radius: 6px;
+  line-height: 1.6;
+}
+
+/* Daniel 日记工作台 · follow the same heading levels as the daily note. */
+.daniel-hub {
+  --hub-neutral: #59687d;
+  --hub-on-fill: #fff;
+  --hub-accent: var(--dd-person);
+  --hub-tone: var(--dd-primary);
+}
+.theme-dark .daniel-hub {
+  --hub-neutral: #aec0d6;
+  --hub-on-fill: #151921;
+}
+.daniel-hub .daniel-hub-collaborator-choices,
+.daniel-hub .daniel-hub-task-fields > .daniel-hub-field-label:first-child,
+.daniel-hub .daniel-hub-focus {
+  --hub-tone: var(--dd-person);
+}
+.daniel-hub .daniel-hub-progress { --hub-tone: var(--dd-detail); }
+.daniel-hub .daniel-hub-region-choices,
+.daniel-hub .daniel-hub-field-label:has(+ .daniel-hub-region-choices) {
+  --hub-tone: var(--hub-neutral);
+}
+/* Fixed region buttons in runtime.js: 通用 / 大陆 / 海外. */
+.daniel-hub .daniel-hub-region-choices > button:nth-child(2) { --hub-tone: var(--dd-mainland); }
+.daniel-hub .daniel-hub-region-choices > button:nth-child(3) { --hub-tone: var(--dd-overseas); }
+
+.daniel-hub :is(.daniel-hub-hero strong, .daniel-hub-field-label, .daniel-hub-progress-head strong) {
+  color: color-mix(in srgb, var(--hub-tone) 78%, var(--text-normal));
+}
+.daniel-hub .daniel-hub-progress-head span {
+  color: color-mix(in srgb, var(--dd-person) 76%, var(--text-normal));
+  font-weight: 600;
+}
+.daniel-hub .daniel-hub-choices > button.daniel-hub-choice {
+  --hub-tint: 9%;
+  background: color-mix(in srgb, var(--hub-tone) var(--hub-tint), var(--background-primary));
+  border-color: color-mix(in srgb, var(--hub-tone) 31%, var(--background-primary));
+  color: color-mix(in srgb, var(--hub-tone) 70%, var(--text-normal));
+  font-weight: 550;
+}
+.daniel-hub .daniel-hub-progress > .daniel-hub-project-choices > button:last-child,
+.daniel-hub .daniel-hub-collaborator-choices > button:last-child {
+  border-style: dashed;
+}
+.daniel-hub .daniel-hub-choices > button.daniel-hub-choice:hover {
+  --hub-tint: 16%;
+  border-color: var(--hub-tone);
+}
+.daniel-hub .daniel-hub-choices > button.daniel-hub-choice[aria-pressed="true"],
+.daniel-hub :is(.daniel-hub-capture, .daniel-hub-focus) button.mod-cta:not(:disabled) {
+  --hub-fill: color-mix(in srgb, var(--hub-tone) 83%, var(--text-normal));
+  color: var(--hub-on-fill);
+  background: var(--hub-fill);
+  border-color: var(--hub-fill);
+  border-style: solid;
+  font-weight: 700;
+}
+.daniel-hub .daniel-hub-choices > button.daniel-hub-choice:focus-visible {
+  outline-color: var(--hub-tone);
+}
+.daniel-hub .daniel-hub-choice small {
+  color: inherit;
+  font-weight: 600;
+}
+.daniel-hub .daniel-hub-choice.has-progress::after {
+  --track: color-mix(in srgb, var(--dd-detail) 18%, transparent);
+  --bar: var(--dd-person);
+  background: linear-gradient(to right, var(--bar) var(--completed), var(--track) var(--completed));
+}
+.daniel-hub .daniel-hub-choice.has-progress[aria-pressed="true"]::after {
+  --track: color-mix(in srgb, var(--hub-on-fill) 22%, transparent);
+  --bar: var(--hub-on-fill);
+}
+.daniel-hub .daniel-hub-focus {
+  background: color-mix(in srgb, var(--dd-person) 4%, var(--background-primary));
+  border-color: color-mix(in srgb, var(--dd-person) 26%, var(--background-primary));
+}
+
+/* The hub supplies one swatch per person, shared with both Markdown views. */
+:is(.daily-task-rollover-note .daniel-person-heading, .daniel-hub .daniel-person-chip,
+    .daniel-hub .daniel-hub-progress, .daniel-hub .daniel-hub-task-fields > input) {
+  --dd-person: var(--dd-owner, var(--daniel-daily-person, #23847d));
+}
+.theme-dark :is(.daily-task-rollover-note .daniel-person-heading, .daniel-hub .daniel-person-chip,
+    .daniel-hub .daniel-hub-progress, .daniel-hub .daniel-hub-task-fields > input) {
+  --dd-person: color-mix(in srgb, var(--dd-owner, var(--daniel-daily-person, #23847d)) 60%, white);
+}
+.daily-task-rollover-note .cm-line.daniel-person-heading .cm-header-3,
+.daniel-hub .daniel-hub-progress-head strong {
+  color: var(--dd-person);
+}
+.daniel-hub .daniel-person-chip {
+  --hub-tone: var(--dd-person);
+  gap: .36rem;
+}
+.daniel-hub .daniel-person-chip::before {
+  content: "";
+  flex: 0 0 .48rem;
+  height: .48rem;
+  border-radius: 50%;
+  background: var(--dd-person);
+}
+.daniel-hub .daniel-person-chip[aria-pressed="true"]::before { background: currentColor; }
+.daniel-hub .daniel-hub-collaborator-choices > button:last-child { --hub-tone: var(--hub-neutral); }
+.daniel-hub .daniel-hub-collaborator-choices + input {
+  border-inline-start: 4px solid var(--dd-person);
+}

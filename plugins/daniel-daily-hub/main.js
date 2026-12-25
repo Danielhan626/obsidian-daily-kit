@@ -1,0 +1,1111 @@
+"use strict";
+
+const { Plugin, ItemView, Modal, Notice, Setting, SuggestModal, editorInfoField } = require("obsidian");
+const { TODAY, TOMORROW, IDEAS, PersonColors, personHeadings, sectionHeadingMatches, workbenchState, searchNotes, noteLink, webAddress, externalLink, linkReplacementRange, indentSelection, appendEntry } = (() => {
+"use strict";
+
+const TODAY = "今日推进";
+const TOMORROW = "明天新增";
+const IDEAS = "今天想到或学到什么";
+const SECTIONS = [
+  [TODAY, "今天做了什么"],
+  [TOMORROW, "明日新增", "明天还想继续什么", "明天还想继续做什么", "还想继续做什么"],
+  [IDEAS],
+];
+const headings = text => text.replace(/\r\n/g, "\n").split("\n");
+const heading = line => /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
+const divider = /^-{3,}[ \t]*$/;
+const checkedSuffix = /(?:\s*[✅☑✔✓]\uFE0F?)+\s*$/u;
+const PROJECT_PREFIX = "项目 · ";
+const projectName = title => title.startsWith(PROJECT_PREFIX) ? title.slice(PROJECT_PREFIX.length) : "";
+const collaboratorLabel = /^【协作 ([^】]+)】\s+/;
+
+function sectionHeadingMatches(headingTitle, target) {
+  return SECTIONS.some(names => names.includes(target) && names.includes(headingTitle));
+}
+
+function* visibleLines(lines, start = 0, end = lines.length) {
+  let fence = null;
+  let properties = start === 0 && lines[0]?.trim() === "---";
+  for (let i = start; i < end; i++) {
+    const line = lines[i];
+    if (properties) {
+      if (i > 0 && /^(---|\.\.\.)\s*$/.test(line)) properties = false;
+      continue;
+    }
+    const marker = /^\s*(?:>\s*)*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+    } else if (!fence) yield i;
+  }
+}
+
+function section(lines, title) {
+  let start = -1;
+  for (const i of visibleLines(lines)) {
+    const match = heading(lines[i]);
+    if (start >= 0 && match?.[1].length <= 2) return { start, end: i };
+    if (match?.[1] !== "##") continue;
+    if (sectionHeadingMatches(match[2], title)) start = i;
+  }
+  return start < 0 ? null : { start, end: lines.length };
+}
+
+// The same checklist can appear in both columns. A check applies to that
+// heading/parent path only, including the collaborator prefix in the title.
+function readWork(text) {
+  const lines = headings(text);
+  const tasks = [];
+  const people = new Set();
+  const projectTitles = new Set();
+  const completed = new Set();
+  const key = value => (value ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  for (const column of [TODAY, TOMORROW]) {
+    const at = section(lines, column);
+    if (!at) continue;
+    const path = [];
+    const parents = [];
+    for (const i of visibleLines(lines, at.start + 1, at.end)) {
+      const line = lines[i];
+      const match = heading(line);
+      if (match || divider.test(line)) {
+        parents.length = 0;
+        if (!match) {
+          path.length = 0;
+          continue;
+        }
+        const level = match[1].length;
+        path.length = level - 3;
+        path.push(match[2].trim());
+        const project = projectName(path[0] || "");
+        if (level === 3 && path[0] && !project) people.add(path[0]);
+        if (level === 3 && project) projectTitles.add(project);
+        if (level === 4 && !project && path[1]) projectTitles.add(path[1]);
+        continue;
+      }
+      const task = /^(\s*)[-*+]\s+\[([^\]])\]\s*(.*)$/.exec(line);
+      if (!task || !task[3].trim()) continue;
+      const indent = task[1].replace(/\t/g, "    ").length;
+      while (parents.length && parents.at(-1).indent >= indent) parents.pop();
+      const project = projectName(path[0] || "");
+      const legacyPerson = project ? null : path[0] || null;
+      const person = collaboratorLabel.exec(task[3])?.[1] ?? parents.at(-1)?.person ?? legacyPerson;
+      if (person) people.add(person);
+      const title = task[3].replace(checkedSuffix, "").trim();
+      const owner = isSelf(person) ? "我自己" : person;
+      const subheadings = project ? [project, ...path.slice(1)] : path.slice(1);
+      const parent = parents.at(-1);
+      const parentId = parent?.id ?? JSON.stringify([owner, ...subheadings].map(key));
+      const label = parent ? title : title.replace(collaboratorLabel, "");
+      const id = parentId + "\0" + key(label);
+      const done = task[2] !== " " || checkedSuffix.test(task[3]) || !!parents.at(-1)?.done;
+      if (done) completed.add(id);
+      const item = {
+        column, id, title, indent, person, done,
+        project: project || path[1] || null,
+        legacyGroup: legacyPerson ? parents[0]?.title ?? title : null,
+        ancestors: parents.map(parent => parent.id),
+      };
+      tasks.push(item);
+      parents.push(item);
+    }
+  }
+  for (const task of tasks) {
+    task.closed = completed.has(task.id) || task.ancestors.some(id => completed.has(id));
+  }
+  return { tasks, people, projectTitles };
+}
+
+function dailySummary(text) {
+  const groups = new Map();
+  const projects = new Map();
+  let total = 0, done = 0;
+  function record(index, name, complete) {
+    if (!name) return;
+    if (!index.has(name)) index.set(name, { name, total: 0, done: 0 });
+    const item = index.get(name);
+    item.total++;
+    if (complete) item.done++;
+  }
+  for (const task of readWork(text).tasks) {
+    if (task.column !== TODAY) continue;
+    total++;
+    if (task.done) done++;
+    record(groups, task.person, task.done);
+    record(projects, task.project, task.done);
+  }
+  return { total, done, pending: total - done, groups: [...groups.values()], projects: [...projects.values()] };
+}
+
+function availableCollaborators(text) {
+  const { tasks, people } = readWork(text);
+  const active = new Set(tasks.filter(task => !task.closed).map(task => task.person));
+  return [...people].filter(name => active.has(name));
+}
+
+function isSelf(name) {
+  return !name || name === "我自己" || /^(?:Daniel|Myself(?:\s*[-–—].*)?)$/i.test(name);
+}
+
+// Keep the color identity separate from the original spelling in the diary.
+function personKey(name) {
+  const value = (name || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+  if (isSelf(value)) return null;
+  let a = 0x811c9dc5, b = 5381;
+  for (const char of value) {
+    const n = char.codePointAt(0);
+    a = Math.imul(a ^ n, 16777619);
+    b = Math.imul(b, 33) ^ n;
+  }
+  return (a >>> 0).toString(36) + "-" + (b >>> 0).toString(36);
+}
+
+// Slots are append-only. Keep the first colors well separated from the owner's teal.
+const PERSON_TONES = [
+  "#3866b5", "#b23864", "#547425", "#8150ad", "#b24d23",
+  "#007396", "#90611b", "#a33998", "#287445", "#5848b8",
+];
+class PersonColors {
+  constructor(keys = [], changed) {
+    this.slots = new Map();
+    this.changed = changed;
+    for (const key of Array.isArray(keys) ? keys : []) {
+      if (typeof key === "string" && !this.slots.has(key)) this.slots.set(key, this.slots.size);
+    }
+  }
+  keys() { return [...this.slots.keys()]; }
+  preview() { return new PersonColors(this.keys()); }
+  get(name) {
+    const key = personKey(name);
+    if (!key) return null;
+    if (!this.slots.has(key)) {
+      this.slots.set(key, this.slots.size);
+      this.changed?.();
+    }
+    const index = this.slots.get(key);
+    // Generate additional hues instead of cycling through the same ten swatches.
+    const hue = (index * 137.507764 % 360).toFixed(3);
+    return PERSON_TONES[index] || "oklch(48% 0.128 " + hue + ")";
+  }
+}
+
+function personHeadings(text) {
+  const lines = headings(text), people = new Map();
+  let inTasks = false;
+  for (const i of visibleLines(lines)) {
+    const match = heading(lines[i]);
+    if (!match) continue;
+    const [, marks, title] = match;
+    if (marks.length <= 2) {
+      inTasks = marks === "##" && (sectionHeadingMatches(title, TODAY) || sectionHeadingMatches(title, TOMORROW));
+    } else if (inTasks && marks === "###" && !projectName(title)) {
+      people.set(i, title);
+    }
+  }
+  return people;
+}
+
+function workbenchState(text) {
+  const { tasks, people, projectTitles } = readWork(text);
+  const activeProjects = new Set();
+  const usedProjects = new Set();
+  const byPerson = new Map();
+  const seen = new Set();
+  for (const task of tasks) {
+    if (task.project) usedProjects.add(task.project);
+    if (seen.has(task.id)) continue;
+    seen.add(task.id);
+    const person = isSelf(task.person) ? "" : task.person;
+    if (!byPerson.has(person)) byPerson.set(person, { total: 0, done: 0, tomorrow: 0, rows: new Map(), legacyRows: new Map() });
+    const stats = byPerson.get(person);
+    // Older diaries put the work directly below the person's name.
+    // Display each top-level item and its steps in one row.
+    const legacy = person && !task.project && task.legacyGroup;
+    const name = task.project || legacy || "普通待办";
+    const rows = legacy ? stats.legacyRows : stats.rows;
+    if (!rows.has(name)) rows.set(name, { name, total: 0, done: 0, tomorrow: 0 });
+    const row = rows.get(name);
+    if (task.column === TODAY) {
+      stats.total++;
+      row.total++;
+      if (task.closed) {
+        stats.done++;
+        row.done++;
+      }
+    } else if (!task.closed) {
+      stats.tomorrow++;
+      row.tomorrow++;
+    }
+    if (!task.closed && task.project) activeProjects.add(task.project);
+  }
+  const ongoing = row => row.total > row.done || row.tomorrow > 0;
+  for (const stats of byPerson.values()) {
+    stats.finished = new Set([...stats.rows.values()].filter(row => !ongoing(row)).map(row => row.name));
+    stats.rows = [...stats.rows.values()].filter(ongoing);
+    stats.legacyRows = [...stats.legacyRows.values()].filter(ongoing);
+  }
+  // A freshly typed heading can be used for its first task. Once populated,
+  // expose it only while it still has work in either column.
+  const projects = [...projectTitles].filter(name =>
+    name !== "普通待办" && (activeProjects.has(name) || !usedProjects.has(name)));
+  const collaborators = [...people].filter(name => {
+    const stats = byPerson.get(name);
+    return !isSelf(name) && (!stats || stats.total > stats.done || stats.tomorrow);
+  });
+  const emptyProjects = projects.filter(name => !usedProjects.has(name));
+  return { projects, emptyProjects, collaborators, byPerson };
+}
+
+const availablePeople = availableCollaborators;
+
+function availableProjectNames(text, person = null) {
+  const lines = headings(text);
+  const projects = new Set();
+  for (const title of [TODAY, TOMORROW]) {
+    const at = section(lines, title);
+    if (!at) continue;
+    let legacyPerson = null;
+    for (const i of visibleLines(lines, at.start + 1, at.end)) {
+      const line = lines[i];
+      const match = heading(line);
+      if (divider.test(line)) legacyPerson = null;
+      if (match?.[1] === "###") {
+        const project = projectName(match[2]);
+        legacyPerson = project ? null : match[2];
+        if (project && !person) projects.add(project);
+      } else if (match?.[1] === "####" && legacyPerson && (!person || person === legacyPerson)) {
+        projects.add(match[2]);
+      }
+    }
+  }
+  return [...projects];
+}
+
+function availableProjects(text, person) {
+  return person ? availableProjectNames(text, person) : [];
+}
+
+function noteTitle(file, metadataCache) {
+  const title = metadataCache.getFileCache(file)?.frontmatter?.title;
+  return typeof title === "string" && title.trim() ? title.trim() : file.basename;
+}
+
+function searchNotes(files, metadataCache, query, limit = 50) {
+  const terms = String(query ?? "").trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return files.map(file => {
+    const title = noteTitle(file, metadataCache);
+    const aliases = metadataCache.getFileCache(file)?.frontmatter?.aliases;
+    const searchable = [title, file.basename, file.path, ...(Array.isArray(aliases) ? aliases : [])]
+      .filter(value => typeof value === "string").join(" ").toLocaleLowerCase();
+    if (!terms.every(term => searchable.includes(term))) return null;
+    const titleKey = title.toLocaleLowerCase();
+    const baseKey = file.basename.toLocaleLowerCase();
+    const first = terms[0] ?? "";
+    const rank = titleKey === terms.join(" ") ? 0 : titleKey.startsWith(first) ? 1
+      : baseKey.startsWith(first) ? 2 : titleKey.includes(first) ? 3 : 4;
+    return { file, title, rank };
+  }).filter(Boolean)
+    .sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title, "zh-Hans-CN") || a.file.path.localeCompare(b.file.path))
+    .slice(0, limit);
+}
+
+function noteLink(file, title) {
+  const path = file.path.replace(/\.md$/i, "");
+  const alias = title !== file.basename && !/[|\]]/.test(title) ? `|${title}` : "";
+  return `[[${path}${alias}]]`;
+}
+
+function webAddress(value) {
+  const input = value.trim();
+  const address = /^www\./i.test(input) ? "https://" + input : input;
+  if (!/^https?:\/\/[^/?#]/i.test(address) || /[\s\\\x00-\x1f\x7f]/u.test(address)) return null;
+  try {
+    const url = new URL(address);
+    if (!url.hostname || url.username || url.password || /^(?:www\.)?example\.com\.?$/i.test(url.hostname)) return null;
+    return url.href;
+  } catch { return null; }
+}
+
+function externalLink(address, title = "") {
+  const url = webAddress(address);
+  if (!url) return null;
+  const label = (title.trim().replace(/\r?\n|\r/g, " ") || url).replace(/[\\\[\]]/g, "\\$&");
+  return "[" + label + "](" + url.replace(/[()]/g, "\\$&") + ")";
+}
+
+function linkReplacementRange(text, start, end) {
+  return text.slice(0, start).endsWith("[[") && text.slice(end).startsWith("]]")
+    ? { start: start - 2, end: end + 2 } : { start, end };
+}
+
+function indentSelection(value, start, end, outdent) {
+  const from = start ? value.lastIndexOf("\n", start - 1) + 1 : 0;
+  // A selection ending at the beginning of a line excludes that line.
+  const last = end > start && value[end - 1] === "\n" ? end - 1 : end;
+  const newline = value.indexOf("\n", last);
+  const to = newline < 0 ? value.length : newline;
+  const lines = value.slice(from, to).split("\n");
+  const changed = lines.map(line => outdent ? line.replace(/^(?:\t| {1,2})/, "") : "  " + line);
+  const insert = changed.join("\n");
+  if (insert === value.slice(from, to)) return null;
+  const nextStart = Math.max(from, start + changed[0].length - lines[0].length);
+  const lastStart = from + insert.lastIndexOf("\n") + 1;
+  const nextEnd = Math.max(nextStart, lastStart, end + insert.length - (to - from));
+  return { from, to, insert, start: nextStart, end: nextEnd };
+}
+
+function taskLines(value, scopeLevel) {
+  let fence = null;
+  return value.split("\n").map(line => {
+    if (!line.trim()) return "";
+    const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (marker) {
+      if (!fence) fence = marker[0];
+      else if (marker[0] === fence) fence = null;
+      return line;
+    }
+    if (fence || /^ {0,3}>\s+/.test(line) || /^[ \t]+-{3,}[ \t]*$/.test(line)) return line;
+    const match = heading(line);
+    if (match?.[1].length > scopeLevel || (scopeLevel === 2 && divider.test(line))) return line;
+    if (/^\s*[-*+]\s+\[[^\]]\]\s+\S/.test(line)) return line;
+    const bullet = /^(\s*)[-*+]\s+(.+)$/.exec(line);
+    if (bullet) return `${bullet[1]}- [ ] ${bullet[2]}`;
+    const plain = /^(\s*)(.+)$/.exec(line);
+    return `${plain[1]}- [ ] ${plain[2]}`;
+  });
+}
+
+function beforeTrailingBlanks(lines, first, end) {
+  while (end > first && !lines[end - 1].trim()) end--;
+  return end;
+}
+
+function insertTasks(lines, at, items, route) {
+  const boundaries = [];
+  let scope = at;
+  for (const i of visibleLines(lines, at.start + 1, at.end)) {
+    const line = lines[i];
+    if (/^ {0,3}<!-- daily-task-rollover:\d+ -->\s*$/.test(line)) {
+      scope = { start: at.start, end: i };
+      break;
+    }
+    const match = heading(line);
+    if (match) boundaries.push({ index: i, level: match[1].length, title: match[2] });
+    else if (divider.test(line)) boundaries.push({ index: i, level: 2 });
+  }
+
+  let depth = 0;
+  for (; depth < route.length; depth++) {
+    const level = depth + 3;
+    const match = boundaries.find(item => item.index > scope.start && item.index < scope.end &&
+      item.level === level && (item.title === route[depth] ||
+        (level === 3 && route[0] === "我自己" && isSelf(item.title))));
+    if (!match) break;
+    const next = boundaries.find(item => item.index > match.index && item.index < scope.end && item.level <= level);
+    scope = { start: match.index, end: next?.index ?? scope.end };
+  }
+
+  const newHeadings = route.slice(depth).map((name, index) => "#".repeat(depth + index + 3) + " " + name);
+  const child = newHeadings.length ? null : boundaries.find(item =>
+    item.index > scope.start && item.index < scope.end && item.level >= 3);
+  let insert = beforeTrailingBlanks(lines, scope.start + 1, child?.index ?? scope.end);
+  if (!route.length && divider.test(lines[insert - 1])) {
+    insert = beforeTrailingBlanks(lines, scope.start + 1, insert - 1);
+  }
+
+  const prefix = [];
+  if (insert === at.start + 1 || (newHeadings.length && insert > scope.start + 1)) prefix.push("");
+  if (depth === 0 && newHeadings.length && insert > scope.start + 1 && !divider.test(lines[insert - 1])) {
+    prefix.push("---", "");
+  }
+  const suffix = (newHeadings.length || !route.length) && lines[insert]?.trim() ? [""] : [];
+  lines.splice(insert, 0, ...prefix, ...newHeadings, ...items, ...suffix);
+}
+
+function appendRoutedEntry(text, target, value, routeEntry) {
+  const kind = SECTIONS.find(names => names.includes(target))?.[0];
+  if (!kind) throw new Error("Unsupported daily section");
+  const entry = String(value ?? "").replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  if (!entry) return text;
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = headings(text);
+  const at = section(lines, kind);
+  if (!at) throw new Error(`日记缺少「${kind}」栏目`);
+  if (kind === IDEAS) {
+    const prefix = lines[at.end - 1]?.trim() ? [""] : [];
+    lines.splice(at.end, 0, ...prefix, ...entry.split("\n"), "");
+  } else {
+    const { route, collaborator = "", scopeLevel = route.length + 2 } = routeEntry();
+    const items = taskLines(entry, scopeLevel);
+    if (collaborator) {
+      for (const i of visibleLines(items)) {
+        items[i] = items[i].replace(/^([-*+]\s+\[[^\]]\]\s+)(\S.*)$/, (_, checkbox, body) =>
+          checkbox + `【协作 ${collaborator}】 ` + body.replace(collaboratorLabel, ""));
+      }
+    }
+    const placeholders = [...visibleLines(lines, at.start + 1, at.end)]
+      .filter(i => /^[-*+]\s+\[ \]\s*$/.test(lines[i])).reverse();
+    for (const i of placeholders) { lines.splice(i, 1); at.end--; }
+    insertTasks(lines, at, items, route);
+  }
+  return lines.join(eol);
+}
+
+const cleanName = value => String(value ?? "").split(/[\r\n]/, 1)[0].replace(/^\s*#+\s*/, "").trim();
+
+function appendEntry(text, target, value, person = "", project = "", region = "") {
+  return appendRoutedEntry(text, target, value, () => {
+    const group = cleanName(person);
+    const subject = cleanName(project);
+    const area = cleanName(region);
+    if (subject && !group) throw new Error("请为项目选择人员");
+    if (area && !subject) throw new Error("请为地区选择项目");
+    if (area && !["大陆", "海外"].includes(area)) throw new Error("请选择大陆或海外地区");
+    return { route: [group, subject, area].filter(Boolean) };
+  });
+}
+
+function appendProjectEntry(text, target, value, project = "", region = "", collaborator = "") {
+  return appendRoutedEntry(text, target, value, () => {
+    const subject = cleanName(project);
+    const area = cleanName(region === "通用" ? "" : region);
+    const person = cleanName(collaborator);
+    if (area && !subject) throw new Error("请为地区选择项目");
+    if (area && !["大陆", "海外"].includes(area)) throw new Error("请选择大陆或海外地区");
+    if (person.includes("】")) throw new Error("合作人姓名不能包含「】」");
+    return {
+      route: [subject && PROJECT_PREFIX + subject, area].filter(Boolean),
+      collaborator: person,
+      scopeLevel: 6,
+    };
+  });
+}
+
+return { TODAY, TOMORROW, IDEAS, PersonColors, personHeadings, sectionHeadingMatches, dailySummary, workbenchState, availablePeople, availableProjects, availableProjectNames, availableCollaborators, noteTitle, searchNotes, noteLink, webAddress, externalLink, linkReplacementRange, indentSelection, appendEntry, appendProjectEntry };
+
+})();
+const VIEW = "daniel-daily-hub-view";
+const NEW_OPTION = Symbol("new");
+const SELF = "我自己";
+
+function choiceButtons(parent, label, className, options, choose, colors) {
+  const choices = parent.createDiv({ cls: `daniel-hub-choices ${className}`, attr: { role: "group", "aria-label": label } });
+  const buttons = options.map(([value, text, progress]) => {
+    const button = choices.createEl("button", { cls: "daniel-hub-choice", attr: { type: "button" } });
+    if (colors && value !== NEW_OPTION) {
+      button.addClass("daniel-person-chip");
+      button.style.setProperty("--dd-owner", colors.get(value) || "");
+    }
+    button.createSpan({ text });
+    if (progress) {
+      button.createEl("small", { text: progressLabel(progress) });
+      if (progress.total > progress.done) {
+        button.addClass("has-progress");
+        button.style.setProperty("--completed", 100 * progress.done / progress.total + "%");
+      }
+    }
+    button.addEventListener("click", () => choose(value));
+    return { value, button };
+  });
+  return selected => {
+    for (const { value, button } of buttons) button.setAttribute("aria-pressed", String(value === selected));
+  };
+}
+
+function progressLabel(entry) {
+  const parts = [];
+  if (entry.total > entry.done) parts.push(entry.done + "/" + entry.total);
+  if (entry.tomorrow) parts.push("明天 " + entry.tomorrow + " 项");
+  return parts.join(" · ");
+}
+
+function renderProjectChoices(container, state, person, selected, choose) {
+  container.empty();
+  const stats = state.byPerson.get(person);
+  const header = container.createDiv({ cls: "daniel-hub-progress-head", attr: { "aria-live": "polite" } });
+  header.createEl("strong", { text: "项目进度 · " + (person || SELF) });
+  const total = stats?.total ?? 0;
+  const done = stats?.done ?? 0;
+  header.createSpan({ text: "今日完成 " + done + "/" + total + " · 明天 " + (stats?.tomorrow ?? 0) + " 项" });
+
+  const rows = new Map(stats?.rows.map(row => [row.name, row]));
+  const visible = new Set(["普通待办", ...rows.keys(), ...state.emptyProjects]);
+  if (selected && selected !== NEW_OPTION) visible.add(selected);
+  const options = [...visible].map(name => [name === "普通待办" ? "" : name, name, rows.get(name)]);
+  options.push([NEW_OPTION, "＋ 新增项目"]);
+  const markProject = choiceButtons(container, "项目", "daniel-hub-project-choices", options, choose);
+  markProject(selected);
+
+  if (stats?.legacyRows.length) {
+    const list = container.createDiv({ cls: "daniel-hub-legacy" });
+    for (const entry of stats.legacyRows) {
+      const line = list.createDiv({ cls: "daniel-hub-legacy-row" });
+      line.createSpan({ text: entry.name });
+      line.createSpan({ text: progressLabel(entry) });
+    }
+  }
+  const others = state.projects.filter(name => !visible.has(name));
+  if (others.length) {
+    const details = container.createEl("details", { cls: "daniel-hub-other" });
+    details.createEl("summary", { text: "其他项目（" + others.length + "）" });
+    const showOther = choiceButtons(details, "其他项目", "daniel-hub-project-choices", others.map(name => [name, name]), choose);
+    showOther(selected);
+  }
+}
+
+class NoteLinkModal extends SuggestModal {
+  constructor(app, onChoose) {
+    super(app);
+    this.onChoose = onChoose;
+    this.files = app.vault.getMarkdownFiles();
+    this.setPlaceholder("搜索笔记标题、文件名或路径…");
+  }
+
+  getSuggestions(query) { return searchNotes(this.files, this.app.metadataCache, query); }
+
+  renderSuggestion(item, el) {
+    el.createDiv({ cls: "daniel-hub-link-title", text: item.title });
+    el.createDiv({ cls: "daniel-hub-link-path", text: item.file.path });
+  }
+
+  onChooseSuggestion(item) { this.onChoose(item); }
+}
+
+class ExternalLinkModal extends Modal {
+  constructor(app, address, title, onInsert) {
+    super(app);
+    this.address = address;
+    this.title = title;
+    this.onInsert = onInsert;
+  }
+
+  onOpen() {
+    this.titleEl.setText("添加外链");
+    const form = this.contentEl.createEl("form");
+    let address, title;
+    new Setting(form).setName("网页地址").addText(text => {
+      address = text.setPlaceholder("以 https:// 或 http:// 开头").setValue(this.address).inputEl;
+      address.setAttribute("aria-label", "网页地址");
+    });
+    new Setting(form).setName("显示文字").setDesc("可选，留空时显示网址").addText(text => {
+      title = text.setValue(this.title).inputEl;
+      title.setAttribute("aria-label", "显示文字");
+    });
+    const error = form.createDiv({ attr: { role: "alert" } });
+    const buttons = form.createDiv({ cls: "modal-button-container" });
+    buttons.createEl("button", { text: "取消", attr: { type: "button" } })
+      .addEventListener("click", () => this.close());
+    buttons.createEl("button", { text: "插入外链", cls: "mod-cta", attr: { type: "submit" } });
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const link = externalLink(address.value, title.value);
+      if (!link) {
+        error.setText("请输入有效的实际网页地址。");
+        address.setAttribute("aria-invalid", "true");
+        address.focus();
+        return;
+      }
+      this.close();
+      this.onInsert(link);
+    });
+    address.focus();
+  }
+
+  onClose() { this.contentEl.empty(); }
+}
+
+class DailyHubView extends ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.draft = "";
+    this.project = "";
+    this.newProject = "";
+    this.region = "";
+    this.collaborator = "";
+    this.newCollaborator = "";
+    this.target = TOMORROW;
+    this.saving = false;
+    this.sequence = 0;
+  }
+
+  getViewType() { return VIEW; }
+  getDisplayText() { return "Daniel 日记工作台"; }
+  getIcon() { return "layout-dashboard"; }
+
+  async onOpen() { await this.render(); }
+  async onClose() {
+    this.sequence++;
+    window.clearTimeout(this.editTimer);
+  }
+
+  editorChanged(editor, file) {
+    if (!file || file.path !== this.file?.path) return;
+    window.clearTimeout(this.editTimer);
+    this.editTimer = window.setTimeout(() => {
+      if (file.path === this.file?.path) this.render(file, editor.getValue());
+    }, 120);
+  }
+
+  async render(file = this.plugin.latestDaily(), liveText) {
+    const sequence = ++this.sequence;
+    const body = liveText ?? (file ? await this.app.vault.read(file) : "");
+    if (sequence !== this.sequence || this.saving) return;
+    const current = file && this.plugin.dateFor(file) === this.plugin.today();
+    // A save can repeat the live editor text. Commit its colors before skipping a redraw.
+    const colors = liveText == null ? this.plugin.colors : this.plugin.colors.preview();
+    for (const name of personHeadings(body).values()) colors.get(name);
+    if (this.file === file && body === this.body && this.current === current) return;
+    this.file = file;
+    this.body = body;
+    this.current = current;
+    const state = workbenchState(body);
+    const { projects, collaborators } = state;
+    // A draft keeps its intended destination if the last task is checked elsewhere.
+    const finished = state.byPerson.get(this.collaborator)?.finished;
+    if (this.project && this.project !== NEW_OPTION && (!projects.includes(this.project) || finished?.has(this.project))) {
+      if (this.draft.trim()) {
+        this.newProject = this.project;
+        this.project = NEW_OPTION;
+      } else {
+        this.project = this.region = "";
+      }
+    }
+    if (this.collaborator && this.collaborator !== NEW_OPTION && !collaborators.includes(this.collaborator)) {
+      if (this.draft.trim()) {
+        this.newCollaborator = this.collaborator;
+        this.collaborator = NEW_OPTION;
+      } else {
+        this.collaborator = "";
+      }
+    }
+    const root = this.contentEl;
+    const scrollTop = root.scrollTop;
+    const active = root.ownerDocument.activeElement;
+    const editing = root.contains(active) && active.matches("textarea,input") ? active : null;
+    root.empty();
+    root.addClass("daniel-hub");
+    const hero = root.createDiv({ cls: "daniel-hub-hero" });
+    hero.createEl("strong", { text: file ? this.plugin.dateFor(file) : "还没有日记" });
+    if (file) {
+      const open = hero.createEl("button", { text: current ? "打开今日日记" : "打开最近日记" });
+      open.addEventListener("click", () => this.app.workspace.getLeaf(false).openFile(file));
+    }
+    const capture = root.createDiv({ cls: "daniel-hub-capture" });
+    const showColumn = choiceButtons(capture, "要记入的栏目", "daniel-hub-column-choices", [TODAY, IDEAS, TOMORROW].map(name => [name, name]), value => {
+      this.target = value;
+      updateCapture();
+    });
+    const taskFields = capture.createDiv({ cls: "daniel-hub-task-fields" });
+    taskFields.createDiv({ cls: "daniel-hub-field-label", text: "合作人" });
+    const people = [["", SELF], ...collaborators.map(name => [name, name]), [NEW_OPTION, "＋ 新增合作人"]];
+    const showCollaborator = choiceButtons(taskFields, "合作人", "daniel-hub-collaborator-choices", people, value => {
+      if (this.collaborator !== value) {
+        this.collaborator = value;
+        if (!this.draft.trim() && this.project !== NEW_OPTION) this.project = this.region = "";
+        updateProgress();
+        updateFields();
+      }
+      if (value === NEW_OPTION) newCollaborator.focus();
+    }, colors);
+    const newCollaborator = taskFields.createEl("input", { type: "text", placeholder: "输入合作人姓名", attr: { "aria-label": "新合作人姓名" } });
+    newCollaborator.value = this.newCollaborator;
+    const progress = taskFields.createDiv({ cls: "daniel-hub-progress" });
+    const collaboratorName = () => this.collaborator === NEW_OPTION ? this.newCollaborator.trim() : this.collaborator;
+    const updateProgress = () => {
+      const selected = collaboratorName();
+      const person = selected === SELF ? "" : selected;
+      const ink = (this.collaborator === NEW_OPTION ? colors.preview() : colors).get(person);
+      progress.style.setProperty("--dd-owner", ink || "");
+      newCollaborator.style.setProperty("--dd-owner", ink || "");
+      renderProjectChoices(progress, state, person, this.project, chooseProject);
+    };
+    const chooseProject = value => {
+      if (this.project !== value) {
+        this.project = value;
+        this.region = "";
+        updateProgress();
+        updateFields();
+      }
+      if (this.project === NEW_OPTION) newProject.focus();
+    };
+    const newProject = taskFields.createEl("input", { type: "text", placeholder: "输入新项目名", attr: { "aria-label": "新项目名" } });
+    newProject.value = this.newProject;
+    taskFields.createDiv({ cls: "daniel-hub-field-label", text: "地区" });
+    const regions = [["", "通用"], ["大陆", "大陆"], ["海外", "海外"]];
+    const showRegion = choiceButtons(taskFields, "地区", "daniel-hub-region-choices", regions, value => {
+      this.region = value;
+      showRegion(value);
+    });
+    const projectName = () => this.project === NEW_OPTION ? this.newProject.trim() : this.project;
+    const updateFields = () => {
+      showRegion(this.region);
+      showCollaborator(this.collaborator);
+      newProject.style.display = this.project === NEW_OPTION ? "" : "none";
+      newCollaborator.style.display = this.collaborator === NEW_OPTION ? "" : "none";
+    };
+    newProject.addEventListener("input", () => { this.newProject = newProject.value; });
+    newCollaborator.addEventListener("input", () => {
+      this.newCollaborator = newCollaborator.value;
+      updateProgress();
+    });
+    updateProgress();
+    updateFields();
+    const contentLabel = capture.createDiv({ cls: "daniel-hub-field-label" });
+    const note = capture.createEl("textarea", { placeholder: "每行一项任务；可用缩进拆成子任务。点击下方“内链”搜索已有笔记。", attr: { "aria-label": "新内容" } });
+    note.value = this.draft;
+    note.addEventListener("input", () => { this.draft = note.value; });
+    note.addEventListener("keydown", event => {
+      if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === "Escape") {
+        note.blur();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      event.preventDefault();
+      event.stopPropagation();
+      const edit = indentSelection(note.value, note.selectionStart, note.selectionEnd, event.shiftKey);
+      if (!edit) return;
+      const direction = note.selectionDirection;
+      const scroll = note.scrollTop;
+      note.setSelectionRange(edit.from, edit.to);
+      // Native insertion keeps the edit in the textarea's undo stack on desktop.
+      const doc = note.ownerDocument;
+      if (!doc.execCommand?.("insertText", false, edit.insert)) {
+        note.setRangeText(edit.insert, edit.from, edit.to);
+      }
+      note.setSelectionRange(edit.start, edit.end, direction);
+      note.scrollTop = scroll;
+      this.draft = note.value;
+    });
+    const toolbar = capture.createDiv({ cls: "daniel-hub-markdown-tools" });
+    const tool = (label, action) => toolbar.createEl("button", { text: label, attr: { type: "button" } }).addEventListener("click", action);
+    tool("内链 · 搜索笔记", () => this.openNoteSearch(note));
+    tool("外链 🔗", () => this.openExternalLink(note));
+    tool("加粗", () => this.insertMarkdown(note, "**", "**", "文字"));
+    tool("列表", () => this.insertLinePrefix(note, "- "));
+    tool("待办", () => this.insertLinePrefix(note, "- [ ] "));
+    tool("引用", () => this.insertLinePrefix(note, "> "));
+    const hint = capture.createDiv({ cls: "daniel-hub-muted" });
+    const edit = capture.createEl("button", { text: "打开今日日记完整编辑", cls: "daniel-hub-edit-note", attr: { type: "button" } });
+    edit.disabled = !current;
+    edit.addEventListener("click", () => this.plugin.openDailySection(file, this.target));
+    const add = capture.createEl("button", { text: "记入今日日记", cls: "mod-cta" });
+    add.disabled = !current || this.saving;
+    add.addEventListener("click", async () => {
+      if (!current || this.saving || !this.draft.trim()) return;
+      const { target, draft } = this;
+      const isTask = target !== IDEAS;
+      const projectTitle = isTask ? projectName() : "";
+      const partner = isTask ? collaboratorName() : "";
+      const market = isTask ? this.region : "";
+      if (isTask && this.project === NEW_OPTION && !projectTitle) {
+        new Notice("请填写新项目名，或点“普通待办”");
+        newProject.focus();
+        return;
+      }
+      if (isTask && this.collaborator === NEW_OPTION && !partner) {
+        new Notice("请填写合作人姓名，或选择“我自己”");
+        newCollaborator.focus();
+        return;
+      }
+      this.saving = true;
+      add.disabled = true;
+      try {
+        const route = projectTitle || (market ? "普通待办" : "");
+        await this.app.vault.process(file, text => appendEntry(text, target, draft, partner || SELF, route, market));
+        if (isTask && this.project === NEW_OPTION && projectName() === projectTitle) {
+          this.project = projectTitle === "普通待办" ? "" : projectTitle;
+          this.newProject = "";
+        }
+        if (this.draft === draft) {
+          this.draft = "";
+          if (isTask && this.region === market) this.region = "";
+          if (isTask && collaboratorName() === partner && this.collaborator === NEW_OPTION) {
+            this.collaborator = partner === SELF ? "" : partner;
+            this.newCollaborator = "";
+          }
+        }
+        new Notice("已记入今日日记");
+      } catch (error) {
+        console.error("Daniel 日记工作台：写入失败", error);
+        new Notice(error.message || "写入失败，原日记未改动");
+      } finally {
+        this.saving = false;
+        this.body = undefined;
+        if (add.isConnected) add.disabled = !current;
+        if (this.contentEl.isConnected) await this.render();
+      }
+    });
+    if (!current) capture.createDiv({ cls: "daniel-hub-muted", text: "先按 Command + N 新建今日日记，再来补充内容。" });
+    const updateCapture = () => {
+      showColumn(this.target);
+      const tasks = this.target !== IDEAS;
+      taskFields.style.display = tasks ? "" : "none";
+      contentLabel.setText(tasks ? "写任务" : "写想法或学习");
+      note.placeholder = tasks
+        ? "每行一项任务；可用缩进拆成子任务。点击下方“内链”搜索已有笔记。"
+        : "写下学习或想法；支持多行 Markdown，点击下方“内链”搜索已有笔记。";
+      hint.setText(tasks
+        ? "每行一项任务。Tab 缩进，Shift + Tab 退一级，可选中多行一起调整。"
+        : "发现和学习直接记入今日日记。短内容写标题、链接和一句收获；长资料才建独立笔记，并用“内链”关联。");
+    };
+    updateCapture();
+
+    root.createEl("h4", { text: "专注一会儿" });
+    const focus = root.createDiv({ cls: "daniel-hub-focus" });
+    this.clock = focus.createEl("strong", { text: "25:00" });
+    focus.createDiv({ cls: "daniel-hub-muted", text: "计时只在本机运行，不写入日记。" });
+    this.focusStatus = focus.createDiv({ cls: "daniel-hub-focus-status", attr: { "aria-live": "polite" } });
+    const controls = focus.createDiv({ cls: "daniel-hub-focus-actions" });
+    this.focusStart = controls.createEl("button", { text: "开始 25 分钟", cls: "mod-cta", attr: { type: "button" } });
+    this.focusStart.addEventListener("click", () => this.plugin.startFocus());
+    this.focusStop = controls.createEl("button", { text: "结束", attr: { type: "button" } });
+    this.focusStop.addEventListener("click", () => this.plugin.stopFocus());
+    this.updateClock();
+    root.scrollTop = scrollTop;
+    if (editing) {
+      const next = [note, newProject, newCollaborator].find(element =>
+        element.getAttribute("aria-label") === editing.getAttribute("aria-label"));
+      if (next && next.style.display !== "none") {
+        next.focus({ preventScroll: true });
+        next.setSelectionRange(editing.selectionStart, editing.selectionEnd);
+      }
+    }
+  }
+
+  updateClock() {
+    if (!this.clock) return;
+    const remaining = this.plugin.remainingSeconds();
+    this.clock.setText(`${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`);
+    const running = this.plugin.isFocusRunning();
+    this.focusStatus?.setText(running ? "专注中 · 计时正在进行" : "尚未开始");
+    if (this.focusStart) this.focusStart.disabled = running;
+    if (this.focusStop) this.focusStop.disabled = !running;
+  }
+
+  insertMarkdown(note, before, after, placeholder) {
+    const start = note.selectionStart;
+    const end = note.selectionEnd;
+    const value = note.value.slice(start, end) || placeholder;
+    note.setRangeText(before + value + after, start, end, "end");
+    this.draft = note.value;
+    note.focus();
+    note.setSelectionRange(start + before.length, start + before.length + value.length);
+  }
+
+  openNoteSearch(note) {
+    const { start, end } = linkReplacementRange(note.value, note.selectionStart, note.selectionEnd);
+    new NoteLinkModal(this.app, item => {
+      const link = noteLink(item.file, item.title);
+      note.setRangeText(link, start, end, "end");
+      this.draft = note.value;
+      note.focus();
+    }).open();
+  }
+
+  openExternalLink(note) {
+    const draft = note.value;
+    const start = note.selectionStart;
+    const end = note.selectionEnd;
+    const selected = draft.slice(start, end);
+    const address = webAddress(selected);
+    new ExternalLinkModal(this.app, address || "", address ? "" : selected.replace(/\r?\n|\r/g, " "), link => {
+      const input = this.contentEl.querySelector("textarea");
+      if (!input || input.value !== draft) {
+        new Notice("草稿已更新，请重新选择插入位置");
+        return;
+      }
+      input.setRangeText(link, start, end, "end");
+      this.draft = input.value;
+      input.focus();
+    }).open();
+  }
+
+  insertLinePrefix(note, prefix) {
+    const start = note.selectionStart ? note.value.lastIndexOf("\n", note.selectionStart - 1) + 1 : 0;
+    const position = start + note.value.slice(start).match(/^[ \t]*/)[0].length;
+    note.setRangeText(prefix, position, position, "end");
+    this.draft = note.value;
+    note.focus();
+  }
+}
+
+module.exports = class DanielDailyHub extends Plugin {
+  async onload() {
+    this.focusEnd = 0;
+    this.settings = await this.loadData() ?? {};
+    this.colors = new PersonColors(this.settings.personColorKeys, () => this.saveColors());
+    this.registerPersonStyles();
+    this.registerView(VIEW, leaf => new DailyHubView(leaf, this));
+    this.addRibbonIcon("layout-dashboard", "打开 Daniel 日记工作台", () => this.openHub());
+    this.addCommand({ id: "open-daily-hub", name: "打开日记工作台", callback: () => this.openHub() });
+    this.addCommand({ id: "start-focus", name: "开始 25 分钟专注", callback: () => this.startFocus() });
+    this.addCommand({ id: "stop-focus", name: "结束专注计时", callback: () => this.stopFocus() });
+    this.registerEvent(this.app.workspace.on("editor-change", (editor, info) => {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) leaf.view.editorChanged(editor, info.file);
+    }));
+    this.registerEvent(this.app.vault.on("modify", file => {
+      if (this.dateFor(file)) this.refresh();
+    }));
+    this.registerEvent(this.app.vault.on("create", file => {
+      if (this.dateFor(file)) this.refresh();
+    }));
+    this.registerEvent(this.app.vault.on("delete", file => {
+      if (this.dateFor(file)) this.refresh();
+    }));
+    this.registerInterval(window.setInterval(() => {
+      if (this.focusEnd && this.remainingSeconds() === 0) {
+        this.focusEnd = 0;
+        new Notice("25 分钟专注完成，休息一下。", 6000);
+      }
+      this.refreshFocus();
+    }, 1000));
+  }
+
+  saveColors() {
+    // Coalesce an entire diary's new names into one write. Never write to Markdown.
+    if (this.colorSavePending) return;
+    this.colorSavePending = true;
+    this.colorWrite = (this.colorWrite || Promise.resolve()).then(async () => {
+      this.colorSavePending = false;
+      this.settings.personColorKeys = this.colors.keys();
+      await this.saveData(this.settings);
+    }).catch(error => {
+      console.error("Daniel 日记工作台：合作人配色未保存", error);
+      new Notice("合作人配色暂时无法保存，日记内容不受影响。");
+    });
+  }
+
+  registerPersonStyles() {
+    // Handwritten headings are saved even when the right sidebar has been closed.
+    this.registerEvent(this.app.metadataCache.on("changed", (file, text) => {
+      if (file === this.app.workspace.getActiveFile() && this.dateFor(file)) {
+        for (const name of personHeadings(text).values()) this.colors.get(name);
+      }
+    }));
+    let lastText, lastPeople;
+    this.registerMarkdownPostProcessor((element, context) => {
+      const heads = element.querySelectorAll("h3");
+      if (!heads.length) return;
+      const file = this.app.vault.getAbstractFileByPath(context.sourcePath);
+      if (!this.dateFor(file)) return;
+      for (const head of heads) {
+        const section = context.getSectionInfo(head);
+        if (section?.text && section.text !== lastText) {
+          lastText = section.text;
+          lastPeople = personHeadings(lastText);
+          for (const name of lastPeople.values()) this.colors.get(name);
+        }
+        let name = section?.text && lastPeople.get(section.lineStart);
+        // Some preview blocks provide only a fragment, not the full source.
+        if (!name) {
+          const outline = this.app.metadataCache.getFileCache(file)?.headings ?? [];
+          const title = head.getAttribute("data-heading") || head.textContent.trim();
+          const index = outline.findIndex(h => h.level === 3 && h.heading === title &&
+            (!section || (h.position.start.line >= section.lineStart && h.position.start.line <= section.lineEnd)));
+          if (index < 0 || title.startsWith("项目 · ")) continue;
+          const parent = outline.slice(0, index).reverse().find(h => h.level <= 2);
+          if (parent?.level !== 2 || ![TODAY, TOMORROW].some(t => sectionHeadingMatches(parent.heading, t))) continue;
+          name = title;
+        }
+        if (!name) continue;
+        head.classList.add("daniel-person-heading");
+        head.style.setProperty("--dd-owner", this.colors.get(name) || "");
+      }
+    });
+
+    let cm;
+    try { cm = require("@codemirror/view"); } catch { return; }
+    const { Decoration, ViewPlugin } = cm;
+    if (!Decoration || !ViewPlugin || !editorInfoField) return;
+    const plugin = this;
+    function decorate(view, file, preview) {
+      if (!plugin.dateFor(file)) return Decoration.none;
+      const doc = view.state.doc, ranges = [];
+      const colors = preview ? plugin.colors.preview() : plugin.colors;
+      for (const [index, name] of personHeadings(doc.toString())) {
+        const ink = colors.get(name);
+        const attributes = { class: "daniel-person-heading" };
+        if (ink) attributes.style = "--dd-owner:" + ink;
+        ranges.push(Decoration.line({ attributes }).range(doc.line(index + 1).from));
+      }
+      return Decoration.set(ranges);
+    }
+    this.registerEditorExtension(ViewPlugin.fromClass(class {
+      constructor(view) {
+        this.file = view.state.field(editorInfoField, false)?.file;
+        this.headings = decorate(view, this.file, false);
+      }
+      update(update) {
+        const file = update.state.field(editorInfoField, false)?.file;
+        if (update.docChanged || file !== this.file) {
+          this.headings = decorate(update.view, file, file === this.file);
+          this.file = file;
+        }
+      }
+    }, { decorations: value => value.headings }));
+  }
+
+  options() { return this.app.internalPlugins?.getPluginById?.("daily-notes")?.instance?.options ?? {}; }
+  today() { return window.moment().format("YYYY-MM-DD"); }
+  dateFor(file) {
+    if (file?.extension !== "md") return null;
+    const options = this.options();
+    const root = (options.folder ?? "03-每日记录").replace(/^\/+|\/+$/g, "");
+    if (root && !file.path.startsWith(root + "/")) return null;
+    const relative = file.path.slice(root ? root.length + 1 : 0, -3);
+    const format = options.format || "YYYY-MM/YYYY-MM-DD";
+    const date = window.moment(relative, format, true);
+    return date.isValid() && date.format(format) === relative ? date.format("YYYY-MM-DD") : null;
+  }
+
+  latestDaily() {
+    const today = this.today();
+    return this.app.vault.getMarkdownFiles()
+      .map(file => ({ file, date: this.dateFor(file) }))
+      .filter(item => item.date && item.date <= today)
+      .sort((a, b) => b.date.localeCompare(a.date))[0]?.file;
+  }
+
+  async openHub() {
+    const leaf = this.app.workspace.getLeavesOfType(VIEW)[0] ?? this.app.workspace.getRightLeaf(false) ?? this.app.workspace.getLeaf(true);
+    await leaf.setViewState({ type: VIEW, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+
+  async openDailySection(file, target) {
+    if (!file) return;
+    const leaf = this.app.workspace.getLeaf(true);
+    await leaf.openFile(file);
+    this.app.workspace.revealLeaf(leaf);
+    const editor = leaf.view?.editor;
+    if (!editor) return;
+    const lines = editor.getValue().split(/\r?\n/);
+    const heading = lines.findIndex(line => {
+      const match = /^ {0,3}##\s+(.+?)\s*#*\s*$/.exec(line);
+      return match && sectionHeadingMatches(match[1], target);
+    });
+    if (heading >= 0) editor.setCursor({ line: Math.min(heading + 1, lines.length - 1), ch: 0 });
+    editor.focus();
+  }
+
+  refresh() { for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) leaf.view.render(); }
+  refreshFocus() { for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) leaf.view.updateClock(); }
+  isFocusRunning() { return this.focusEnd > Date.now(); }
+  startFocus() {
+    if (this.isFocusRunning()) return;
+    this.focusEnd = Date.now() + 25 * 60 * 1000;
+    this.refreshFocus();
+    new Notice("已开始 25 分钟专注");
+  }
+  stopFocus() {
+    if (!this.focusEnd) return;
+    this.focusEnd = 0;
+    this.refreshFocus();
+    new Notice("专注计时已结束");
+  }
+  remainingSeconds() { return this.focusEnd ? Math.max(0, Math.ceil((this.focusEnd - Date.now()) / 1000)) : 25 * 60; }
+  onunload() { this.focusEnd = 0; this.app.workspace.detachLeavesOfType(VIEW); }
+};

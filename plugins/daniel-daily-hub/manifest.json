@@ -1,0 +1,9 @@
+{
+  "id": "daniel-daily-hub",
+  "name": "Daniel 日记工作台",
+  "version": "1.8.0",
+  "minAppVersion": "1.4.0",
+  "description": "点选栏目、项目、地区和合作人，查看各自的项目进度，记录发现并使用本地专注计时。",
+  "author": "Daniel local tools",
+  "isDesktopOnly": false
+}

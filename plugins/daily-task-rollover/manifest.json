@@ -1,0 +1,9 @@
+{
+  "id": "daily-task-rollover",
+  "name": "日记待办接着做",
+  "version": "1.4.2",
+  "minAppVersion": "1.5.0",
+  "description": "将最近一篇日记未完成的事项接到下一篇「今日推进」，保留人员、项目和地区。",
+  "author": "Daniel local tools",
+  "isDesktopOnly": false
+}
