@@ -2,21 +2,27 @@
 
 **今天没做完的事，下一次打开新日记还能接着做。** 哪怕隔了一个周末，合作人、项目、地区和子任务也跟着走。
 
-[下载整套 ZIP · v1.0.0](https://github.com/Danielhan626/obsidian-daily-kit/archive/refs/tags/v1.0.0.zip) · [交给 AI 安装](AI-INSTALL.md) · [其他插件清单](OPTIONAL.md)
+[下载整套 ZIP · v1.1.0](https://github.com/Danielhan626/obsidian-daily-kit/archive/refs/tags/v1.1.0.zip) · [交给 AI 安装](AI-INSTALL.md) · [其他插件清单](OPTIONAL.md)
+
+**已经安装 v1.0.0？** 先看 [首次升级与回退](UPGRADE.md)。从 v1.1.0 开始，桌面工作台底部可检查更新、查看改动、按需安装和离线回退。工具箱版本和各插件的版本分别计算。
 
 ## 直接发给你的 AI
 
-> 请帮我安装 https://github.com/Danielhan626/obsidian-daily-kit 的 v1.0.0。先读这个版本的 AI-INSTALL.md，在一个独立的本地测试库里装好 3 款插件、2 份样式和空白模板，用虚构任务验证跨日顺延和合作人配色。不要改我的原库或快捷键，不要安装可选插件。完成后告诉我怎么打开工作台。没有本机操作权限就带我一步步装。
+> 请只在我指定的 Obsidian 库安装 [Daniel 日记工具箱 v1.1.0](https://github.com/Danielhan626/obsidian-daily-kit)。不要新建或注册第二个库，不要写测试日记。先核对路径和已装版本。如果已有 v1.0.0，按 UPGRADE.md 升级，其他情况按 AI-INSTALL.md 检查。先做本机备份，保留我的日记、模板、配色和设置。遇到同名文件或配置冲突先停下。装好后告诉我在哪打开工作台。
 
 ## 三个插件都在这里
 
 | 插件 | 版本 | 可以做什么 |
 | --- | --- | --- |
-| [Daniel 日记工作台](plugins/daniel-daily-hub) | 1.8.0 | 在侧边栏点选栏目、合作人、项目和地区。看每个人的进度，搜笔记插入内链，或开一个 25 分钟专注计时。 |
+| [Daniel 日记工作台](plugins/daniel-daily-hub) | 1.9.0 | 在侧边栏点选栏目、合作人、项目和地区。看每个人的进度，搜笔记插入内链，或开一个 25 分钟专注计时。 |
 | [日记待办接着做](plugins/daily-task-rollover) | 1.4.2 | 从最近一篇已有日记找未完成的任务和明天的计划，合并到新日记的「今日推进」。 |
 | [日记链接直达](plugins/daily-note-links) | 1.1.0 | 在日记里单击打开内链和网页。Mac 上按住 Command 再点可以编辑链接。 |
 
 另附 [日记与工作台配色](snippets/daniel-daily-vivid.css)、[全库外观微调](snippets/daniel-workspace-polish.css) 和 [三栏空白模板](templates/Daniel-Daily.md)。不用编译，不用 API Key，也不用安装其他社区插件。
+
+## 更新与隐私
+
+桌面端在打开工作台时最多每 24 小时自动查询一次本仓库的正式版本，可在「版本与更新」取消勾选。只向 GitHub 请求公开版本、签名清单和选择安装的程序文件。更新器不上传笔记、名单、设置或备份。查看网络请求和备份位置请读 [升级说明](UPGRADE.md)。装在同步库时，配置目录中的本地备份也可能随你的同步工具同步。
 
 ## 一天怎么用
 
@@ -64,14 +70,14 @@
 
 ## 自己安装
 
-先在独立的新库试用。建议先用桌面版 Obsidian，三个插件合用最低为 1.5.0。安装包只包含插件、样式、空白模板、说明和校验清单，没有任何人的日记、插件数据或账号配置。
+已有 v1.0.0，请直接看 [首次升级](UPGRADE.md)。以下仅供第一次安装。使用你已有的库即可，无需再建库。建议使用桌面版 Obsidian 1.5.0 或更新版本。
 
-1. 解压 ZIP。新建一个 Obsidian 测试库，关闭该库。把包内 `plugins/` 下三个文件夹复制到测试库的 `.obsidian/plugins/`，把 `snippets/` 下两个 CSS 文件复制到 `.obsidian/snippets/`。只合并子文件，保留原目录。Mac 按 ⌘⇧. 可以显示隐藏目录。
-2. 把 `templates/Daniel-Daily.md` 放在库内同名路径，另建空文件夹 `Daily`。打开测试库，在设置中启用核心插件「日记」和「命令面板」。
-3. 在「日记」设置里，日期格式填 `YYYY-MM/YYYY-MM-DD`，新文件位置填 `Daily`，模板文件位置选 `templates/Daniel-Daily.md`。
-4. 检查三款插件代码，确认信任后在「第三方插件」中逐个启用。在「外观 → CSS 代码片段」启用 `daniel-daily-vivid`。喜欢全库标签页和引用样式时，再打开 `daniel-workspace-polish`。
-5. 从命令面板执行「打开今天的日记」，看到三个栏目后，再搜索「打开日记工作台」。如果工作台显示「先按 Command + N」，以日记命令为准。普通新建笔记的快捷键未必绑定了日记。
+1. 核对目标库的完整路径，关闭所有设备上打开的这个库。把原配置、日记与模板在库外备份。解压 ZIP，按 [安装说明](AI-INSTALL.md) 校验。Mac 按 ⌘⇧. 可显示隐藏目录。
+2. 将包内 `plugins/` 里的三个插件目录复制到你库的 `.obsidian/plugins/`，两份样式复制到 `.obsidian/snippets/`。保留其他文件。已有同名插件或样式时先核实版本，别直接覆盖。若改过配置文件夹名，请以实际目录为准。
+3. 有日记目录或模板就沿用。首次设置日记时，才需要把空白模板放到库内的 `templates/Daniel-Daily.md`，创建 `Daily` 文件夹。启用核心「日记」和「命令面板」，日记日期格式可用 `YYYY-MM/YYYY-MM-DD`，新文件位置填 `Daily`，模板选上面的文件。
+4. 核对模板栏目和现有的顺延插件。确认信任后在「第三方插件」中启用三款插件。在「外观 → CSS 代码片段」启用 `daniel-daily-vivid`。喜欢标签页和引用样式时，再打开 `daniel-workspace-polish`。
+5. 从命令面板搜索「打开日记工作台」，展开最下方的「工具箱 · v1.1.0」。看到「检查更新」即可。平时要写当天日记时，执行「打开今天的日记」。
 
-**换到已有库之前**，先备份并核对旧模板。顺延插件会写入匹配日期和栏目的新日记，链接插件会校正误缩进成代码块的链接列表。保留旧模板和日记，避免多个顺延插件同时处理同一天。详见 [迁移、校验与回退](AI-INSTALL.md)。
+顺延插件会写入匹配日期和栏目的日记，链接插件会校正误缩进成代码块的链接列表。保留旧模板和日记，避免多个顺延插件同时处理同一天。详见 [校验与回退](AI-INSTALL.md)。
 
 更多说明见 Obsidian 官方的 [日记](https://help.obsidian.md/plugins/daily-notes)、[CSS 代码片段](https://help.obsidian.md/Extending+Obsidian/CSS+snippets) 和 [社区插件](https://help.obsidian.md/community-plugins)。

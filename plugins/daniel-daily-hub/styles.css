@@ -120,3 +120,15 @@
 .daniel-hub-focus-actions { display: flex; justify-content: center; gap: .45rem; margin-top: .7rem; }
 .daniel-hub-focus-actions button { position: relative; z-index: 1; pointer-events: auto; cursor: pointer; touch-action: manipulation; }
 .daniel-hub-focus-actions button:disabled { cursor: default; }
+
+.daniel-hub .daniel-kit { margin: 1rem 0 .4rem; font-size: var(--font-ui-small); }
+.daniel-hub .daniel-kit-panel { border-top: 1px solid var(--background-modifier-border); padding: .8rem .1rem .3rem; }
+.daniel-hub .daniel-kit-panel summary { cursor: pointer; color: var(--text-muted); font-weight: 550; line-height: 1.8; }
+.daniel-hub .daniel-kit-panel summary small { margin-inline-start: .6rem; font-size: var(--font-ui-smaller); color: var(--hub-accent); }
+.daniel-hub .daniel-kit-panel[open] summary { color: var(--text-normal); margin-bottom: .55rem; }
+.daniel-hub .daniel-kit-message { line-height: 1.55; font-size: var(--font-ui-smaller); overflow-wrap: anywhere; color: var(--text-muted); margin: .22rem 0; }
+.daniel-hub .daniel-kit-message[role=status] { color: var(--text-normal); }
+.daniel-hub .daniel-kit-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin: .65rem 0; }
+.daniel-hub .daniel-kit-actions button { min-height: 2rem; height: auto; padding: .35rem .7rem; font-size: var(--font-ui-small); white-space: normal; cursor: pointer; touch-action: manipulation; }
+.daniel-hub .daniel-kit-option { display:flex; align-items: center; gap: .35rem; padding: .45rem 0 .15rem; font-size: var(--font-ui-smaller); cursor: pointer; }
+.daniel-hub .daniel-kit-option input { flex: none; margin: 0; }
